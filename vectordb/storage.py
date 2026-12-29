@@ -34,10 +34,11 @@ class Storage:
     def load_from_disk(self) -> List[Dict[str, Any]]:
         """
         Loads the data from the memory file as a list of dictionaries.
+        A missing or zero-byte file loads as an empty list. A corrupt file raises.
 
         :return: a list of dictionaries containing the data loaded from the memory file.
         """
-        if not os.path.exists(self.memory_file):
+        if not os.path.exists(self.memory_file) or os.path.getsize(self.memory_file) == 0:
             return []
         with open(self.memory_file, "rb") as file_handler:
             data = pickle.load(file_handler)
