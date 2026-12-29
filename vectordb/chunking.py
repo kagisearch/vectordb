@@ -23,6 +23,13 @@ class Chunker:
         self.window_size = strategy.get("window_size", 240)
         self.overlap = strategy.get("overlap", 8)
 
+        if (
+            self.strategy == "sliding_window"
+            and None not in (self.window_size, self.overlap)
+            and not 0 <= self.overlap < self.window_size
+        ):
+            raise ValueError("Overlap must be at least 0 and smaller than window size.")
+
     @staticmethod
     def clean_text(text: str) -> str:
         """
