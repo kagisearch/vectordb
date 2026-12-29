@@ -67,7 +67,7 @@ This returns the chunks with the added metadata and the vector distance (where 0
 embeddings="normal")**
 
 
-- `memory_file`: *Optional.* Path to the memory file. If provided, memory will persist to disk and loaded/saved to this file. 
+- `memory_file`: *Optional.* Path to the memory file. If provided, memory will persist to disk and loaded/saved to this file. The directory must be writable. Files are read with Python's `pickle`, so only open files you trust.
 - `chunking_strategy`: *Optional.* Dictionary containing the chunking mode.
   
    Options:\
@@ -89,17 +89,36 @@ embeddings="normal")**
 Save content to memory. Metadata will be automatically optimized to use less resources.
 
 - `texts`: *Required.*  Text or list of texts to be saved.
-- `metdata`: *Optional.* Metadata or list of metadata associated with the texts.
-- `memory_file`: *Optional.* Path to persist the memory file. By default 
+- `metadata`: *Optional.* Metadata or list of metadata associated with the texts.
+- `memory_file`: *Optional.* Path to persist the memory file. By default, the `memory_file` given to `Memory` is used.
 
-**Memory.search(query, top_n=5, unique=False, batch_results="flatten")**
+**Memory.search(query, top_n=5, unique=False, batch_results="flatten", metadata=None)**
 
 Search inside memory.
 
-- `query`: *Required.* Query text or  list of queries (see `batch_results` option below for handling results for a list).
+- `query`: *Required.* Query text or  list of queries (see `batch_results` option below for handling results for a list). Pass `None` together with `metadata` to search by metadata only; results then have a distance of `None`.
 - `top_n`:  *Optional.* Number of most similar chunks to return (default: 5).
 - `unique`:  *Optional.* Return only items chunks from unique original texts (additional chunks coming from the same text will be ignored). Note this may return less chhunks than requested (default: False).
 - `batch_results`:  *Optional.* When input is a list of queries, output algorithm can be "flatten" or "diverse". Flatten returns true nearest neighbours across all input queries, meaning all results could come from just one query. "diverse" attempts to spread out the results, so that each query's nearest neighbours are equally added (neareast first across all queries, than 2nd nearest and so on). (default: "flatten")
+- `metadata`: *Optional.* Dictionary; only texts whose metadata has all of these values are searched, eg. `{"url": "https://apples.com"}`. Values are compared with `==`, so use plain values, not arrays.
+
+**Memory.delete(metadata)**
+
+Deletes all texts whose metadata has all of the given values. Returns the number of deleted texts.
+
+Warning: up to version 0.1.9, saving to a memory file after reopening it linked the new texts to the wrong metadata. Those links cannot be repaired, so `delete` and `update` can remove the wrong texts. Rebuild such files from the original texts first.
+
+**Memory.update(metadata, texts, new_metadata)**
+
+Replaces all texts whose metadata has all of the given values with new texts and metadata. Raises `ValueError` if nothing matches.
+
+```python
+matches = memory.search(None, top_n=1, metadata={"path": path})
+if not matches:
+    memory.save(text, {"path": path, "hash": new_hash})
+elif matches[0]["metadata"]["hash"] != new_hash:
+    memory.update({"path": path}, text, {"path": path, "hash": new_hash})
+```
 
 **Memory.clear()**
 
@@ -201,7 +220,7 @@ Output:
       "title": "Introduction to Artificial Intelligence",
       "url": "https://example.com/introduction-to-artificial-intelligence"
     },
-    "distance": 0.87
+    "distance": 0.83
   },
   {
     "chunk": "Machine learning is a method of data analysis that automates analytical model building. It is a branch of artificial intelligence based on the idea that systems can learn from data, identify patterns and make decisions with minimal human intervention. Machine learning algorithms are trained on data sets that contain examples of the desired output. For example, a machine learning algorithm that is used to classify images might be trained on a data set that contains images of cats and dogs. Once an algorithm is trained, it can be used to make predictions on new data. For example, the machine learning algorithm that is used to classify images could be used to predict whether a new image contains a cat or a dog. Machine learning algorithms can be used",
@@ -209,7 +228,7 @@ Output:
       "title": "Introduction to Machine Learning",
       "url": "https://example.com/introduction-to-machine-learning"
     },
-    "distance": 0.83
+    "distance": 0.87
   }
 ]
 
@@ -253,7 +272,7 @@ We constantly evaluate embedding models using standardized benchmarks (higher is
 
 ## Vector search performance analysis
 
-VectorDB is also optimized for speed of retrieval. We automatically uses [Faiss](https://github.com/facebookresearch/faiss) for low number of chunks (<4000) and [mrpt](https://github.com/vioshyvo/mrpt) for high number of chunks to ensure maximum performance across the spectrum of use cases.
+VectorDB is also optimized for speed of retrieval. We automatically uses [Faiss](https://github.com/facebookresearch/faiss) for low number of chunks (<3000) and [mrpt](https://github.com/vioshyvo/mrpt) for high number of chunks to ensure maximum performance across the spectrum of use cases.
 
 ![Vector search engine comparison](images/comparison.png)
 

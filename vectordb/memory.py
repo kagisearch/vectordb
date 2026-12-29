@@ -124,52 +124,93 @@ class Memory:
         self.metadata_index_counter += len(metadata)
         self.text_index_counter += len(metadata)
 
+    def delete(self, metadata: dict) -> int:
+        """
+        Deletes all texts whose metadata matches.
+
+        :param metadata: a non-empty dictionary; a text matches if its metadata has all of these values.
+        :return: the number of deleted texts.
+        """
+        with self._restore_on_error():
+            deleted = self._remove(metadata)
+            if deleted:
+                self._persist(self.memory_file)
+        return deleted
+
+    def update(self, metadata: dict, texts, new_metadata: Union[List, List[dict], None]):
+        """
+        Replaces all texts whose metadata matches with the given texts.
+        Raises ValueError if nothing matches. If it fails, the old texts are kept.
+
+        :param metadata: a non-empty dictionary; a text matches if its metadata has all of these values.
+        :param texts: a string or a list of strings containing the replacement texts.
+        :param new_metadata: a dictionary or a list of dictionaries containing the metadata of the replacement texts.
+        """
+        with self._restore_on_error():
+            if not self._remove(metadata):
+                raise ValueError(f"No text matches metadata {metadata!r}")
+            self.save(texts, new_metadata)
+
     def search(
-        self, query: str, top_n: int = 5, unique: bool = False, batch_results: str = "flatten"
+        self,
+        query: Union[str, List[str], None],
+        top_n: int = 5,
+        unique: bool = False,
+        batch_results: str = "flatten",
+        metadata: dict = None,
     ) -> List[Dict[str, Any]]:
         """
         Searches for the most similar chunks to the given query in memory.
 
-        :param query: a string containing the query text.
+        :param query: a string containing the query text, or a list of them. If empty or None, metadata is required
+                      and matching chunks are returned in the order they were saved, with a distance of None.
         :param top_n: the number of most similar chunks to return. (default: 5)
         :param unique: chunks are filtered out to unique texts (default: False)
         :param batch_results: if input is list of queries, results can use "flatten" or "diverse" algorithm
+        :param metadata: only search texts whose metadata has all of these values (default: None)
         :return: a list of dictionaries containing the top_n most similar chunks and their associated metadata.
         """
 
-        if isinstance(query, list):
-            query_embedding = self.embedder.embed_text(query)
-        else:
-            query_embedding = self.embedder.embed_text([query])[0]
-
-        embeddings = [entry["embedding"] for entry in self.memory]
-        if len(embeddings) == 0:
+        if query is None and metadata is None:
+            raise ValueError("Either query or metadata is required")
+        if top_n < 1:
+            raise ValueError("top_n must be at least 1")
+        if isinstance(query, tuple):
+            query = list(query)
+        if query == [] and metadata is None:
             return []
 
-        indices = self.vector_search.search_vectors(query_embedding, embeddings, top_n, batch_results)
+        entries = self.memory
+        if metadata is not None:
+            entries = [
+                entry for entry in entries
+                if self._matches(self.metadata_memory[entry["metadata_index"]], metadata)
+            ]
+        if len(entries) == 0:
+            return []
+
+        if metadata is not None and not query:
+            indices = [(i, None) for i in range(len(entries))]
+        else:
+            indices = self._rank(query, entries, top_n, batch_results)
+
         if unique:
             unique_indices = []
-            seen_text_indices = set()  # Change the variable name
+            seen_text_indices = set()
             for i in indices:
-                text_index = self.memory[i[0]][
-                    "text_index"
-                ]  # Use text_index instead of metadata_index
-                if (
-                    text_index not in seen_text_indices
-                ):  # Use seen_text_indices instead of seen_meta_indices
+                text_index = entries[i[0]]["text_index"]
+                if text_index not in seen_text_indices:
                     unique_indices.append(i)
-                    seen_text_indices.add(
-                        text_index
-                    )  # Use seen_text_indices instead of seen_meta_indices
+                    seen_text_indices.add(text_index)
             indices = unique_indices
 
         results = [
             {
-                "chunk": self.memory[i[0]]["chunk"],
-                "metadata": self.metadata_memory[self.memory[i[0]]["metadata_index"]],
-                "distance": i[1],
+                "chunk": entries[i[0]]["chunk"],
+                "metadata": self.metadata_memory[entries[i[0]]["metadata_index"]],
+                "distance": None if i[1] is None else float(i[1]),
             }
-            for i in indices
+            for i in indices[:top_n]
         ]
 
         return results
@@ -231,3 +272,44 @@ class Memory:
         except BaseException:
             self.memory, self.metadata_memory, self.metadata_index_counter, self.text_index_counter = state
             raise
+
+    @staticmethod
+    def _matches(entry_metadata, wanted: dict) -> bool:
+        """
+        Returns True if the entry metadata is a dictionary that has all of the wanted values.
+        """
+        return isinstance(entry_metadata, dict) and all(
+            key in entry_metadata and entry_metadata[key] == value for key, value in wanted.items()
+        )
+
+    def _remove(self, metadata: dict) -> int:
+        """
+        Removes matching texts by building new lists, without saving to disk. Returns the number removed.
+        """
+        if not metadata:
+            raise ValueError("Metadata to match must not be empty")
+
+        kept = [i for i, meta in enumerate(self.metadata_memory) if not self._matches(meta, metadata)]
+        new_index = {old: new for new, old in enumerate(kept)}
+        removed = len(self.metadata_memory) - len(kept)
+
+        self.memory = [
+            {**entry, "metadata_index": new_index[entry["metadata_index"]]}
+            for entry in self.memory
+            if entry["metadata_index"] in new_index
+        ]
+        self.metadata_memory = [self.metadata_memory[i] for i in kept]
+        self.metadata_index_counter = len(self.metadata_memory)
+        return removed
+
+    def _rank(self, query, entries, top_n, batch_results):
+        """
+        Returns (index, distance) pairs for the entries nearest to the query.
+        """
+        if isinstance(query, list):
+            query_embedding = self.embedder.embed_text(query)
+        else:
+            query_embedding = self.embedder.embed_text([query])[0]
+
+        embeddings = [entry["embedding"] for entry in entries]
+        return self.vector_search.search_vectors(query_embedding, embeddings, top_n, batch_results)
