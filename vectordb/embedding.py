@@ -32,7 +32,6 @@ class Embedder(BaseEmbedder):
         for embeddings.
         """
         self.sbert = True
-        print("Initiliazing embeddings: ", model_name)
         if model_name == "fast":
             self.model = self._load_tensorflow_model(
                 "https://tfhub.dev/google/universal-sentence-encoder/4"
@@ -52,8 +51,6 @@ class Embedder(BaseEmbedder):
                 model_name = "BAAI/bge-base-en-v1.5"
 
             self.model = SentenceTransformer(model_name)
-
-        print("OK.")
 
     @staticmethod
     def _load_tensorflow_model(url: str):

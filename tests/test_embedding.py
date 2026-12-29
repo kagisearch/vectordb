@@ -30,3 +30,8 @@ def test_tensorflow_models_load_from_full_url(monkeypatch, model):
     monkeypatch.setitem(sys.modules, "tensorflow_text", MagicMock())
     Embedder(model)
     assert hub.load.call_args[0][0].startswith("https://tfhub.dev/google/")
+
+
+def test_loading_a_model_prints_nothing(capsys):
+    Embedder("normal")
+    assert capsys.readouterr().out == ""
