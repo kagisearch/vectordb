@@ -47,8 +47,9 @@ class Memory:
             chunking_strategy = {"mode": "sliding_window"}
         self.chunker = Chunker(chunking_strategy)
 
-        self.metadata_index_counter = 0
-        self.text_index_counter = 0
+        # Continue numbering after any loaded entries.
+        self.metadata_index_counter = len(self.metadata_memory)
+        self.text_index_counter = max((entry["text_index"] for entry in self.memory), default=-1) + 1
 
         if isinstance(embeddings, str):
             self.embedder = Embedder(embeddings)
