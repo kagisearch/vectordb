@@ -91,7 +91,7 @@ Save content to memory. Metadata will be automatically optimized to use less res
 - `metadata`: *Optional.* Metadata or list of metadata associated with the texts.
 - `memory_file`: *Optional.* Path to persist the memory file. By default, the `memory_file` given to `Memory` is used.
 
-### `Memory.search(query, top_n=5, unique=False, batch_results="flatten", metadata=None)`
+### `Memory.search(query, top_n=5, unique=False, batch_results="flatten", metadata=None, context=0)`
 
 Search inside memory.
 
@@ -100,12 +100,13 @@ Search inside memory.
 - `unique`:  *Optional.* Return only chunks from unique original texts (additional chunks coming from the same text will be ignored). Note this may return fewer chunks than requested (default: False).
 - `batch_results`:  *Optional.* When input is a list of queries, output algorithm can be "flatten" or "diverse". Flatten returns true nearest neighbours across all input queries, meaning all results could come from just one query. "diverse" attempts to spread out the results, so that each query's nearest neighbours are equally added (nearest first across all queries, then 2nd nearest and so on). (default: "flatten")
 - `metadata`: *Optional.* Dictionary; only texts whose metadata has all of these values are searched, eg. `{"url": "https://apples.com"}`. Values are compared with `==`, so use plain values, not arrays.
+- `context`: *Optional.* When above 0, each result also has a `context`: the matching chunk joined with up to this many chunks before and after it from the same text. `chunk` is still the exact match. Useful for searching small chunks but getting more text back (default: 0). Texts saved with 0.2.1 or earlier in sliding window mode can have words repeated where chunks overlap.
 
 ### `Memory.delete(metadata)`
 
 Deletes all texts whose metadata has all of the given values. Returns the number of deleted texts.
 
-Warning: up to version 0.1.9, saving to a memory file after reopening it linked the new texts to the wrong metadata. Those links cannot be repaired, so `delete` and `update` can remove the wrong texts. Rebuild such files from the original texts first.
+Warning: up to version 0.1.9, saving to a memory file after reopening it linked the new texts to the wrong metadata. Those links cannot be repaired, so `delete` and `update` can remove the wrong texts, and `context` can mix texts. Rebuild such files from the original texts first.
 
 ### `Memory.update(metadata, texts, new_metadata)`
 

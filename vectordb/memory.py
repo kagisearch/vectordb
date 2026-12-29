@@ -3,7 +3,7 @@ This module provides the Memory class that represents a memory storage system
 for text and associated metadata, with functionality for saving, searching, and
 managing memory entries.
 """
-# pylint: disable = line-too-long, trailing-whitespace, trailing-newlines, line-too-long, missing-module-docstring, import-error, too-few-public-methods, too-many-instance-attributes, too-many-locals
+# pylint: disable = line-too-long, trailing-whitespace, trailing-newlines, line-too-long, missing-module-docstring, import-error, too-few-public-methods, too-many-instance-attributes, too-many-locals, too-many-arguments, too-many-positional-arguments
 
 from contextlib import contextmanager
 from typing import List, Dict, Any, Union
@@ -99,12 +99,16 @@ class Memory:
         flatten_chunks = list(itertools.chain.from_iterable(text_chunks))
         embeddings = iter(self.embedder.embed_text(flatten_chunks) if flatten_chunks else [])
 
+        # Words each chunk repeats from the one before it. None means chunks are paragraphs.
+        overlap = None if self.chunker.strategy == "paragraph" else self.chunker.overlap
+
         new_entries = [
             {
                 "chunk": chunk,
                 "embedding": next(embeddings),
                 "metadata_index": self.metadata_index_counter + i,
                 "text_index": self.text_index_counter + i,
+                "overlap": overlap,
             }
             for i, chunks in enumerate(text_chunks)
             for chunk in chunks
@@ -158,6 +162,7 @@ class Memory:
         unique: bool = False,
         batch_results: str = "flatten",
         metadata: dict = None,
+        context: int = 0,
     ) -> List[Dict[str, Any]]:
         """
         Searches for the most similar chunks to the given query in memory.
@@ -168,13 +173,12 @@ class Memory:
         :param unique: chunks are filtered out to unique texts (default: False)
         :param batch_results: if input is list of queries, results can use "flatten" or "diverse" algorithm
         :param metadata: only search texts whose metadata has all of these values (default: None)
+        :param context: if above 0, each result also has a "context" with the matching chunk and up to this many
+                        chunks before and after it from the same text (default: 0)
         :return: a list of dictionaries containing the top_n most similar chunks and their associated metadata.
         """
 
-        if query is None and metadata is None:
-            raise ValueError("Either query or metadata is required")
-        if top_n < 1:
-            raise ValueError("top_n must be at least 1")
+        self._check_search_arguments(query, top_n, metadata, context)
         if isinstance(query, tuple):
             query = list(query)
         if query == [] and metadata is None:
@@ -195,14 +199,7 @@ class Memory:
             indices = self._rank(query, entries, top_n, batch_results)
 
         if unique:
-            unique_indices = []
-            seen_text_indices = set()
-            for i in indices:
-                text_index = entries[i[0]]["text_index"]
-                if text_index not in seen_text_indices:
-                    unique_indices.append(i)
-                    seen_text_indices.add(text_index)
-            indices = unique_indices
+            indices = self._first_per_text(entries, indices)
 
         results = [
             {
@@ -212,6 +209,9 @@ class Memory:
             }
             for i in indices[:top_n]
         ]
+        if context > 0:
+            for result, i in zip(results, indices):
+                result["context"] = self._context(entries, i[0], context)
 
         return results
 
@@ -306,6 +306,51 @@ class Memory:
         self.metadata_memory = [self.metadata_memory[i] for i in kept]
         self.metadata_index_counter = len(self.metadata_memory)
         return len(removed)
+
+    @staticmethod
+    def _check_search_arguments(query, top_n: int, metadata, context: int):
+        """
+        Raises ValueError if the search arguments are not valid.
+        """
+        if query is None and metadata is None:
+            raise ValueError("Either query or metadata is required")
+        if top_n < 1:
+            raise ValueError("top_n must be at least 1")
+        if context < 0:
+            raise ValueError("context must be at least 0")
+
+    @staticmethod
+    def _first_per_text(entries, indices):
+        """
+        Returns only the first of the (index, distance) pairs for each text.
+        """
+        unique_indices = []
+        seen_text_indices = set()
+        for i in indices:
+            text_index = entries[i[0]]["text_index"]
+            if text_index not in seen_text_indices:
+                unique_indices.append(i)
+                seen_text_indices.add(text_index)
+        return unique_indices
+
+    def _context(self, entries, index: int, context: int) -> str:
+        """
+        Returns the chunk at the index joined with its neighbors from the same text.
+        """
+        text_index = entries[index]["text_index"]
+        nearby = entries[max(0, index - context):index + context + 1]
+        nearby = [entry for entry in nearby if entry["text_index"] == text_index]
+
+        # Files from 0.2.1 and earlier have no overlap stored, so repeated words are kept.
+        default_overlap = None if self.chunker.strategy == "paragraph" else 0
+        text = nearby[0]["chunk"]
+        for entry in nearby[1:]:
+            overlap = entry.get("overlap", default_overlap)
+            if overlap is None:
+                text += "\n\n" + entry["chunk"]
+            else:
+                text += " " + " ".join(entry["chunk"].split()[overlap:])
+        return text
 
     def _rank(self, query, entries, top_n, batch_results):
         """
