@@ -291,7 +291,12 @@ class Memory:
 
         kept = [i for i, meta in enumerate(self.metadata_memory) if not self._matches(meta, metadata)]
         new_index = {old: new for new, old in enumerate(kept)}
-        removed = len(self.metadata_memory) - len(kept)
+        # Count texts, not metadata: older files can hold metadata that belongs to no text.
+        removed = {
+            entry["text_index"] for entry in self.memory if entry["metadata_index"] not in new_index
+        }
+        if not removed:
+            return 0
 
         self.memory = [
             {**entry, "metadata_index": new_index[entry["metadata_index"]]}
@@ -300,7 +305,7 @@ class Memory:
         ]
         self.metadata_memory = [self.metadata_memory[i] for i in kept]
         self.metadata_index_counter = len(self.metadata_memory)
-        return removed
+        return len(removed)
 
     def _rank(self, query, entries, top_n, batch_results):
         """

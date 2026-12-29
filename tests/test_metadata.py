@@ -2,6 +2,7 @@
 # pylint: disable = missing-function-docstring, import-error, redefined-outer-name, too-few-public-methods
 
 import json
+import pickle
 
 import pytest
 
@@ -222,3 +223,16 @@ def test_empty_query_list_returns_no_results(memory):
 
 def test_results_are_json_serializable(memory):
     assert json.loads(json.dumps(memory.search("a", top_n=1)))[0]["distance"] == 0.0
+
+
+def test_unused_metadata_in_older_files_does_not_count_as_a_text(tmp_path):
+    path = tmp_path / "db.pkl"
+    entry = {"chunk": "a", "embedding": [1.0, 1.0], "metadata_index": 0, "text_index": 0}
+    data = {"memory": [entry], "metadata": [{"path": "a"}, {"path": "unused"}]}
+    path.write_bytes(pickle.dumps([data]))
+    memory = Memory(str(path), embeddings=LengthEmbedder())
+
+    assert memory.delete({"path": "unused"}) == 0
+    with pytest.raises(ValueError, match="No text matches"):
+        memory.update({"path": "unused"}, "new", {"path": "new"})
+    assert contents(memory) == [("a", "a")]
