@@ -122,6 +122,9 @@ class VectorSearch:
         if isinstance(embeddings, list):
             embeddings = np.array(embeddings).astype(np.float32)
 
+        # Faiss pads missing results with index -1 when asked for more than it holds.
+        top_n = min(top_n, len(embeddings))
+
         if len(embeddings) < 3000 or not MRPT_LOADED:
             call_search = VectorSearch.run_faiss
         else:
