@@ -4,7 +4,9 @@ This module provides the VectorSearch class for performing vector search using v
 
 # pylint: disable = line-too-long, trailing-whitespace, trailing-newlines, line-too-long, missing-module-docstring, import-error, too-few-public-methods, too-many-instance-attributes, too-many-locals
 
+from contextlib import contextmanager
 from typing import List, Tuple
+import sys
 import numpy as np
 import faiss
 
@@ -17,6 +19,23 @@ except ImportError:
         "Falling back to Faiss."
     )
     mrpt = None
+
+
+@contextmanager
+def _safe_faiss_threads():
+    """
+    Limits Faiss to one thread on macOS. The PyPI builds of torch and Faiss each bring their own
+    OpenMP library there, and a multi-threaded Faiss search after using torch crashes Python.
+    """
+    if sys.platform != "darwin":
+        yield
+        return
+    threads = faiss.omp_get_max_threads()
+    faiss.omp_set_num_threads(1)
+    try:
+        yield
+    finally:
+        faiss.omp_set_num_threads(threads)
 
 
 class VectorSearch:
@@ -92,12 +111,14 @@ class VectorSearch:
             isinstance(vector, (list, np.ndarray)) and len(np.shape(vector)) > 1
         ):  # If vector is a list of vectors
 
-            dis, indices = index.search(np.array(vector), k)
+            with _safe_faiss_threads():
+                dis, indices = index.search(np.array(vector), k)
 
             if batch_results == "diverse":
                 return VectorSearch.get_unique_k_elements(indices, dis, k, diverse=True)
             return VectorSearch.get_unique_k_elements(indices, dis, k, diverse=False)
-        dis, indices = index.search(np.array([vector]), k)
+        with _safe_faiss_threads():
+            dis, indices = index.search(np.array([vector]), k)
         return indices[0], dis[0]
 
     @staticmethod

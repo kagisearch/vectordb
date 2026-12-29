@@ -64,3 +64,40 @@ def test_vectors_faiss_cannot_rank_are_dropped():
     vectors = [[1.0, 0.0], [float("nan"), 0.0]]
     results = vector_search.VectorSearch.search_vectors([1.0, 0.0], vectors, 2)
     assert [index for index, _ in results] == [0]
+
+
+@pytest.mark.parametrize("platform, expected", [("darwin", 1), ("linux", 3)])
+@pytest.mark.parametrize("fails", [False, True])
+def test_faiss_uses_one_thread_only_on_macos(monkeypatch, platform, expected, fails):
+    faiss = vector_search.faiss
+    used = []
+
+    class RecordingIndex:
+        """Records the Faiss thread count during a search."""
+
+        def __init__(self, _size):
+            pass
+
+        def add(self, _vectors):
+            pass
+
+        def search(self, _query, _k):
+            used.append(faiss.omp_get_max_threads())
+            if fails:
+                raise RuntimeError("search failed")
+            return np.array([[1.0]]), np.array([[0]])
+
+    monkeypatch.setattr(vector_search.sys, "platform", platform)
+    monkeypatch.setattr(faiss, "IndexFlatL2", RecordingIndex)
+    before = faiss.omp_get_max_threads()
+    faiss.omp_set_num_threads(3)
+    try:
+        if fails:
+            with pytest.raises(RuntimeError):
+                vector_search.VectorSearch.search_vectors([0.0], [[1.0]], 1)
+        else:
+            vector_search.VectorSearch.search_vectors([0.0], [[1.0]], 1)
+        assert used == [expected]
+        assert faiss.omp_get_max_threads() == 3
+    finally:
+        faiss.omp_set_num_threads(before)
