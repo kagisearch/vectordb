@@ -1,9 +1,12 @@
 """Tests for the number of results returned by Memory.search."""
 # pylint: disable = missing-function-docstring, import-error, too-few-public-methods
 
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 
-from vectordb import Memory
+from vectordb import Memory, vector_search
 from vectordb.embedding import BaseEmbedder
 
 
@@ -28,3 +31,36 @@ def test_top_n_smaller_than_memory_limits_results():
     memory.save(["a", "bb", "ccc"])
     results = memory.search("a", top_n=2)
     assert [r["chunk"] for r in results] == ["a", "bb"]
+
+
+class FakeMRPTIndex:
+    """Stands in for mrpt, whose exact_search returns Euclidean (not squared) distances."""
+
+    def __init__(self, vectors):
+        self.vectors = vectors
+
+    def exact_search(self, query, k, return_distances):
+        assert return_distances
+        distances = np.linalg.norm(self.vectors - query[..., None, :], axis=-1)
+        indices = np.argsort(distances, axis=-1, kind="stable")[..., :k]
+        return indices, np.take_along_axis(distances, indices, axis=-1)
+
+
+@pytest.mark.parametrize("query", [[0.0, 0.0], [[0.0, 0.0], [5.2, 0.0]]])
+def test_mrpt_and_faiss_return_the_same_distances(monkeypatch, query):
+    fake_mrpt = SimpleNamespace(MRPTIndex=FakeMRPTIndex)
+    monkeypatch.setattr(vector_search, "mrpt", fake_mrpt, raising=False)
+    vectors = np.array([[1, 0], [2, 0], [4, 0], [7, 0]], dtype=np.float32)
+    query = np.array(query, dtype=np.float32)
+
+    indices, distances = vector_search.VectorSearch.run_mrpt(query, vectors, 3)
+    expected_indices, expected_distances = vector_search.VectorSearch.run_faiss(query, vectors, 3)
+
+    assert list(indices) == list(expected_indices)
+    assert np.allclose(distances, expected_distances)
+
+
+def test_vectors_faiss_cannot_rank_are_dropped():
+    vectors = [[1.0, 0.0], [float("nan"), 0.0]]
+    results = vector_search.VectorSearch.search_vectors([1.0, 0.0], vectors, 2)
+    assert [index for index, _ in results] == [0]

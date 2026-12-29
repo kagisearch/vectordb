@@ -67,17 +67,19 @@ class VectorSearch:
             res = index.exact_search(
                 np.array(vector).astype(np.float32), k, return_distances=True
             )
+            # mrpt returns Euclidean distances, Faiss returns squared ones.
+            squared = np.square(res[1])
 
             if batch_results == "diverse":
                 return VectorSearch.get_unique_k_elements(
-                    res[0], res[1], k, diverse=True
+                    res[0], squared, k, diverse=True
                 )
 
-            return VectorSearch.get_unique_k_elements(res[0], res[1], k, diverse=False)
+            return VectorSearch.get_unique_k_elements(res[0], squared, k, diverse=False)
         res = index.exact_search(
             np.array(vector).astype(np.float32), k, return_distances=True
         )
-        return res[0].tolist(), res[1].tolist()
+        return res[0].tolist(), np.square(res[1]).tolist()
 
     @staticmethod
     def run_faiss(vector, vectors, k=15, batch_results="flatten"):
@@ -132,4 +134,5 @@ class VectorSearch:
 
         indices, dis = call_search(query_embedding, embeddings, top_n, batch_results)
 
-        return list(zip(indices, dis))
+        # Faiss also returns index -1 for vectors it cannot rank, such as those with NaN.
+        return [(index, distance) for index, distance in zip(indices, dis) if index >= 0]
