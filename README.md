@@ -7,6 +7,14 @@ Thanks to its low latency and small memory footprint, VectorDB is used to power 
 
 Check an [example Colab notebook](https://colab.research.google.com/drive/1pecKGCCru_Jvx7v0WRNrW441EBlcS5qS#scrollTo=Eh6o8m7d8eOk) where this is used to filter the content of [Kagi Small Web](https://kagi.com/smallweb) RSS feed based on stated user interests.
 
+## Features
+
+- Text chunking, embeddings and vector search in one small package, with no server to run
+- Filter searches by metadata, or look up texts by metadata alone
+- Get the text around each match with `context`
+- Update or delete saved texts
+- Save to a single file; a failed save keeps the previous contents
+- Choose a built-in embedding model, any Sentence Transformers model from HuggingFace, or your own embedder
 
 ## Installation
 
@@ -60,6 +68,31 @@ This returns the chunks with the added metadata and the vector distance, where 0
 ]
 ```
 
+### Filter, update and delete by metadata
+
+```python
+from vectordb import Memory
+
+memory = Memory(memory_file="notes.pkl", chunking_strategy={"mode": "paragraph"})
+
+memory.save(
+    ["Cats sleep a lot.\n\nThey hunt at night.\n\nKittens drink milk.", "Dogs love long walks."],
+    [{"file": "cats.txt", "type": "pet"}, {"file": "dogs.txt", "type": "pet"}],
+)
+
+# Only search texts with matching metadata, and include 1 chunk on each side of the match
+result = memory.search("hunting", top_n=1, metadata={"file": "cats.txt"}, context=1)[0]
+print(result["chunk"])    # They hunt at night.
+print(result["context"])  # all three paragraphs
+
+# Look up texts by metadata, without a query
+pets = memory.search(None, metadata={"type": "pet"})
+
+# Replace a text, then delete it
+memory.update({"file": "dogs.txt"}, "Dogs bark at strangers.", {"file": "dogs.txt", "type": "pet"})
+memory.delete({"file": "dogs.txt"})
+```
+
 ## Options
 
 
@@ -82,6 +115,8 @@ This returns the chunks with the added metadata and the vector distance, where 0
 
 
    You can also specify a custom HuggingFace model by name eg. `TaylorAI/bge-micro-v2`. See also [Pretrained models](https://www.sbert.net/docs/pretrained_models.html) and [MTEB](https://huggingface.co/spaces/mteb/leaderboard).
+
+   To use your own model, pass an instance of a `vectordb.embedding.BaseEmbedder` subclass. Its `embed_text(chunks)` method takes a list of strings and returns one vector per string.
 
 ### `Memory.save(texts, metadata, memory_file=None)`
 
