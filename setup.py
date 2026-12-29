@@ -1,5 +1,7 @@
 #pylint: disable = line-too-long, trailing-whitespace, trailing-newlines, line-too-long, missing-module-docstring, import-error, too-few-public-methods, too-many-instance-attributes, too-many-locals
 
+from pathlib import Path
+
 from setuptools import setup, find_packages
 
 setup(
@@ -27,6 +29,8 @@ setup(
     author="Vladimir Prelovac",
     author_email="vlad@kagi.com",
     description="A lightweight Python package for storing and retrieving text using chunking, embedding, and vector search",
+    long_description=(Path(__file__).parent / "README.md").read_text(encoding="utf-8"),
+    long_description_content_type="text/markdown",
     keywords="text chunking embedding vector search",
     url="https://github.com/kagisearch/vectordb",
     classifiers=[
