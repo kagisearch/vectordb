@@ -1,6 +1,8 @@
 """Tests for the number of results returned by Memory.search."""
 # pylint: disable = missing-function-docstring, import-error, too-few-public-methods
 
+import runpy
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -101,3 +103,10 @@ def test_faiss_uses_one_thread_only_on_macos(monkeypatch, platform, expected, fa
         assert faiss.omp_get_max_threads() == 3
     finally:
         faiss.omp_set_num_threads(before)
+
+
+def test_missing_mrpt_is_silent(monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "mrpt", None)
+    module = runpy.run_path(vector_search.__file__)
+    assert module["mrpt"] is None
+    assert capsys.readouterr().out == ""

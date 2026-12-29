@@ -14,10 +14,7 @@ import faiss
 try:
     import mrpt
 except ImportError:
-    print(
-        "Warning: mrpt could not be imported. Install with 'pip install git+https://github.com/vioshyvo/mrpt/'. "
-        "Falling back to Faiss."
-    )
+    # Optional; Faiss is used instead.
     mrpt = None
 
 
