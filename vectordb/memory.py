@@ -5,6 +5,7 @@ managing memory entries.
 """
 # pylint: disable = line-too-long, trailing-whitespace, trailing-newlines, line-too-long, missing-module-docstring, import-error, too-few-public-methods, too-many-instance-attributes, too-many-locals
 
+from contextlib import contextmanager
 from typing import List, Dict, Any, Union
 import itertools
 
@@ -35,13 +36,10 @@ class Memory:
         """
         self.memory_file = memory_file
 
-        if memory_file is None:
-            self.memory = []
-            self.metadata_memory = []
-        else:
-            load = Storage(memory_file).load_from_disk()
-            self.memory = [] if len(load) != 1 else load[0]["memory"]
-            self.metadata_memory = [] if len(load) != 1 else load[0]["metadata"]
+        self.memory = []
+        self.metadata_memory = []
+        if memory_file is not None:
+            self._load(memory_file)
 
         if chunking_strategy is None:
             chunking_strategy = {"mode": "sliding_window"}
@@ -74,64 +72,57 @@ class Memory:
         :param memory_file: a string containing the path to the memory file. (default: None)
         """
 
-        if not isinstance(texts, list):
+        if isinstance(texts, tuple):
+            texts = list(texts)
+        elif not isinstance(texts, list):
             texts = [texts]
 
         if metadata is None:
             metadata = []
+        elif isinstance(metadata, tuple):
+            metadata = list(metadata)
         elif not isinstance(metadata, list):
             metadata = [metadata]
 
         # Extend metadata to be the same length as texts, if it's shorter.
-        metadata += [{}] * (len(texts) - len(metadata))
-
-        for meta in metadata:
-            self.metadata_memory.append(meta)
-
-        meta_index_start = (
-            self.metadata_index_counter
-        )  # Starting index for this save operation
-        self.metadata_index_counter += len(
-            metadata
-        )  # Update the counter for future save operations
+        metadata = metadata + [{} for _ in range(len(texts) - len(metadata))]
 
         if memory_file is None:
             memory_file = self.memory_file
 
-        text_chunks = [self.chunker(text) for text in texts]
-        chunks_size = [len(chunks) for chunks in text_chunks]
+        # Texts without chunks cannot be found, so neither they nor their metadata are stored.
+        chunked = [(self.chunker(text), meta) for text, meta in zip(texts, metadata)]
+        chunked = [(chunks, meta) for chunks, meta in chunked if chunks]
+        text_chunks = [chunks for chunks, _ in chunked]
+        metadata = [meta for _, meta in chunked]
 
         flatten_chunks = list(itertools.chain.from_iterable(text_chunks))
+        embeddings = iter(self.embedder.embed_text(flatten_chunks) if flatten_chunks else [])
 
-        embeddings = self.embedder.embed_text(flatten_chunks)
+        new_entries = [
+            {
+                "chunk": chunk,
+                "embedding": next(embeddings),
+                "metadata_index": self.metadata_index_counter + i,
+                "text_index": self.text_index_counter + i,
+            }
+            for i, chunks in enumerate(text_chunks)
+            for chunk in chunks
+        ]
 
-        text_index_start = (
-            self.text_index_counter
-        )  # Starting index for this save operation
-        self.text_index_counter += len(texts)
+        entry_count = len(self.memory)
+        metadata_count = len(self.metadata_memory)
+        self.memory.extend(new_entries)
+        self.metadata_memory.extend(metadata)
+        try:
+            self._persist(memory_file)
+        except BaseException:
+            del self.memory[entry_count:]
+            del self.metadata_memory[metadata_count:]
+            raise
 
-        # accumulated size is end_index of each chunk
-        for size, end_index, chunks, meta_index, text_index in zip(
-            chunks_size,
-            itertools.accumulate(chunks_size),
-            text_chunks,
-            range(meta_index_start, self.metadata_index_counter),
-            range(text_index_start, self.text_index_counter),
-        ):
-            start_index = end_index - size
-            chunks_embedding = embeddings[start_index:end_index]
-
-            for chunk, embedding in zip(chunks, chunks_embedding):
-                entry = {
-                    "chunk": chunk,
-                    "embedding": embedding,
-                    "metadata_index": meta_index,
-                    "text_index": text_index,
-                }
-                self.memory.append(entry)
-
-        if memory_file is not None:
-            Storage(memory_file).save_to_disk([{"memory": self.memory, "metadata" :self.metadata_memory}])
+        self.metadata_index_counter += len(metadata)
+        self.text_index_counter += len(metadata)
 
     def search(
         self, query: str, top_n: int = 5, unique: bool = False, batch_results: str = "flatten"
@@ -187,13 +178,12 @@ class Memory:
         """
         Clears the memory.
         """
-        self.memory = []
-        self.metadata_memory = []
-        self.metadata_index_counter = 0
-        self.text_index_counter = 0
-
-        if self.memory_file is not None:
-            Storage(self.memory_file).save_to_disk([{"memory": self.memory, "metadata" :self.metadata_memory}])
+        with self._restore_on_error():
+            self.memory = []
+            self.metadata_memory = []
+            self.metadata_index_counter = 0
+            self.text_index_counter = 0
+            self._persist(self.memory_file)
 
     def dump(self):
         """
@@ -207,3 +197,37 @@ class Memory:
 
         print("Total entries: ", len(self.memory))
         print("Total metadata: ", len(self.metadata_memory))
+
+    def _load(self, memory_file):
+        """
+        Loads entries and metadata from the memory file.
+        """
+        data = Storage(memory_file).load_from_disk()
+        if len(data) == 0:
+            return
+        if len(data) != 1 or not isinstance(data[0], dict) or not {"memory", "metadata"} <= data[0].keys():
+            raise ValueError(
+                f"Unsupported memory file format: {memory_file}. "
+                "It may be from an older version; save its texts again into a new file."
+            )
+        self.memory = data[0]["memory"]
+        self.metadata_memory = data[0]["metadata"]
+
+    def _persist(self, memory_file):
+        """
+        Writes the memory to the given file, if any.
+        """
+        if memory_file is not None:
+            Storage(memory_file).save_to_disk([{"memory": self.memory, "metadata": self.metadata_memory}])
+
+    @contextmanager
+    def _restore_on_error(self):
+        """
+        Restores the memory if the block raises. The block must replace the lists, not modify them.
+        """
+        state = (self.memory, self.metadata_memory, self.metadata_index_counter, self.text_index_counter)
+        try:
+            yield
+        except BaseException:
+            self.memory, self.metadata_memory, self.metadata_index_counter, self.text_index_counter = state
+            raise

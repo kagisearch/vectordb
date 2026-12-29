@@ -1,6 +1,8 @@
 """Tests for reopening a persisted Memory."""
 # pylint: disable = missing-function-docstring, import-error, redefined-outer-name, too-few-public-methods
 
+import pickle
+
 import pytest
 
 from vectordb import Memory
@@ -68,3 +70,19 @@ def test_save_after_clear_on_same_instance(open_memory):
     memory.clear()
     memory.save("bb", {"id": "B"})
     assert found(memory) == {"bb": {"id": "B"}}
+
+
+@pytest.mark.parametrize(
+    "old_data",
+    [
+        [{"chunk": "a", "embedding": [1.0, 1.0], "metadata": {}}],
+        [{"chunk": "a"}, {"chunk": "b"}, {"chunk": "c"}],
+        [[{"chunk": "a", "metadata_index": 0}], [{}]],
+    ],
+)
+def test_unsupported_file_format_raises_and_keeps_file(tmp_path, old_data):
+    path = tmp_path / "db.pkl"
+    path.write_bytes(pickle.dumps(old_data))
+    with pytest.raises(ValueError, match="format"):
+        Memory(str(path), embeddings=LengthEmbedder())
+    assert pickle.loads(path.read_bytes()) == old_data
