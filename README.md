@@ -28,7 +28,7 @@ Note: the package is named `vectordb2`, but is imported as `vectordb`. The PyPI 
 
 ## Usage
 
-Quick example that loads data into memory, and runs retrieval. All data will be handled locally, including embeddings and vector search, completely trasparent for the user with maximum possible performance. 
+Quick example that loads data into memory, and runs retrieval. All data is handled locally, including embeddings and vector search. The embedding model is downloaded the first time it is used.
 
 ```python
 from vectordb import Memory
@@ -48,14 +48,14 @@ results = memory.search(query, top_n = 1)
 print(results)
 ```
 
-This returns the chunks with the added metadata and the vector distance (where 0 is the exact match and higher means further apart)
+This returns the chunks with the added metadata and the vector distance, where 0 is an exact match and higher means further apart. It is the squared Euclidean distance between the embeddings. Its scale depends on the embedding model, so do not reuse a distance cutoff from one model with another.
 
 ```json
 [
   {
     "chunk": "apples are green",
     "metadata": {"url": "https://apples.com"},
-    "distance": 0.87
+    "distance": 0.41
   }
 ]
 ```
@@ -63,11 +63,10 @@ This returns the chunks with the added metadata and the vector distance (where 0
 ## Options
 
 
-**Memory(memory_file=None, chunking_strategy={"mode":"sliding_window"},
-embeddings="normal")**
+### `Memory(memory_file=None, chunking_strategy={"mode": "sliding_window"}, embeddings="normal")`
 
 
-- `memory_file`: *Optional.* Path to the memory file. If provided, memory will persist to disk and loaded/saved to this file. The directory must be writable. Files are read with Python's `pickle`, so only open files you trust.
+- `memory_file`: *Optional.* Path to the memory file. If provided, memory will persist to disk and be loaded from and saved to this file. The directory must be writable. Files are read with Python's `pickle`, so only open files you trust.
 - `chunking_strategy`: *Optional.* Dictionary containing the chunking mode.
   
    Options:\
@@ -84,7 +83,7 @@ embeddings="normal")**
 
    You can also specify a custom HuggingFace model by name eg. `TaylorAI/bge-micro-v2`. See also [Pretrained models](https://www.sbert.net/docs/pretrained_models.html) and [MTEB](https://huggingface.co/spaces/mteb/leaderboard).
 
-**Memory.save(texts, metadata, memory_file=None)**
+### `Memory.save(texts, metadata, memory_file=None)`
 
 Save content to memory. Metadata will be automatically optimized to use less resources.
 
@@ -92,23 +91,23 @@ Save content to memory. Metadata will be automatically optimized to use less res
 - `metadata`: *Optional.* Metadata or list of metadata associated with the texts.
 - `memory_file`: *Optional.* Path to persist the memory file. By default, the `memory_file` given to `Memory` is used.
 
-**Memory.search(query, top_n=5, unique=False, batch_results="flatten", metadata=None)**
+### `Memory.search(query, top_n=5, unique=False, batch_results="flatten", metadata=None)`
 
 Search inside memory.
 
-- `query`: *Required.* Query text or  list of queries (see `batch_results` option below for handling results for a list). Pass `None` together with `metadata` to search by metadata only; results then have a distance of `None`.
+- `query`: *Required.* Query text or list of queries (see `batch_results` option below for handling results for a list). Pass `None` together with `metadata` to search by metadata only; results then have a distance of `None`.
 - `top_n`:  *Optional.* Number of most similar chunks to return (default: 5).
-- `unique`:  *Optional.* Return only items chunks from unique original texts (additional chunks coming from the same text will be ignored). Note this may return less chhunks than requested (default: False).
-- `batch_results`:  *Optional.* When input is a list of queries, output algorithm can be "flatten" or "diverse". Flatten returns true nearest neighbours across all input queries, meaning all results could come from just one query. "diverse" attempts to spread out the results, so that each query's nearest neighbours are equally added (neareast first across all queries, than 2nd nearest and so on). (default: "flatten")
+- `unique`:  *Optional.* Return only chunks from unique original texts (additional chunks coming from the same text will be ignored). Note this may return fewer chunks than requested (default: False).
+- `batch_results`:  *Optional.* When input is a list of queries, output algorithm can be "flatten" or "diverse". Flatten returns true nearest neighbours across all input queries, meaning all results could come from just one query. "diverse" attempts to spread out the results, so that each query's nearest neighbours are equally added (nearest first across all queries, then 2nd nearest and so on). (default: "flatten")
 - `metadata`: *Optional.* Dictionary; only texts whose metadata has all of these values are searched, eg. `{"url": "https://apples.com"}`. Values are compared with `==`, so use plain values, not arrays.
 
-**Memory.delete(metadata)**
+### `Memory.delete(metadata)`
 
 Deletes all texts whose metadata has all of the given values. Returns the number of deleted texts.
 
 Warning: up to version 0.1.9, saving to a memory file after reopening it linked the new texts to the wrong metadata. Those links cannot be repaired, so `delete` and `update` can remove the wrong texts. Rebuild such files from the original texts first.
 
-**Memory.update(metadata, texts, new_metadata)**
+### `Memory.update(metadata, texts, new_metadata)`
 
 Replaces all texts whose metadata has all of the given values with new texts and metadata. Raises `ValueError` if nothing matches.
 
@@ -120,12 +119,12 @@ elif matches[0]["metadata"]["hash"] != new_hash:
     memory.update({"path": path}, text, {"path": path, "hash": new_hash})
 ```
 
-**Memory.clear()**
+### `Memory.clear()`
 
-Clears the memory.
+Deletes everything from memory. If a `memory_file` is set, its contents are deleted too.
 
 
-**Memory.dump()**
+### `Memory.dump()`
 
 Prints the contents of the memory.
 
@@ -220,7 +219,7 @@ Output:
       "title": "Introduction to Artificial Intelligence",
       "url": "https://example.com/introduction-to-artificial-intelligence"
     },
-    "distance": 0.83
+    "distance": 15.94
   },
   {
     "chunk": "Machine learning is a method of data analysis that automates analytical model building. It is a branch of artificial intelligence based on the idea that systems can learn from data, identify patterns and make decisions with minimal human intervention. Machine learning algorithms are trained on data sets that contain examples of the desired output. For example, a machine learning algorithm that is used to classify images might be trained on a data set that contains images of cats and dogs. Once an algorithm is trained, it can be used to make predictions on new data. For example, the machine learning algorithm that is used to classify images could be used to predict whether a new image contains a cat or a dog. Machine learning algorithms can be used",
@@ -228,7 +227,7 @@ Output:
       "title": "Introduction to Machine Learning",
       "url": "https://example.com/introduction-to-machine-learning"
     },
-    "distance": 0.87
+    "distance": 16.75
   }
 ]
 
@@ -258,23 +257,27 @@ We constantly evaluate embedding models using standardized benchmarks (higher is
 | universal-sentence-encoder/4                   | 0.019 s  | 72.04       | 64.45       | 35.71       | 76.23       |
 
 *Relative embeddings latency on CPU*
-![Embeddings Latency on CPU](images/speed_cpu.png)
+![Embeddings Latency on CPU](https://raw.githubusercontent.com/kagisearch/vectordb/main/images/speed_cpu.png)
 
 *Relative embeddings latency on GPU*
-![Embeddings Latency on GPU](images/speed_gpu.png)
+![Embeddings Latency on GPU](https://raw.githubusercontent.com/kagisearch/vectordb/main/images/speed_gpu.png)
 
 
-![Embeddings Quality](images/quality.png)
+![Embeddings Quality](https://raw.githubusercontent.com/kagisearch/vectordb/main/images/quality.png)
 
-![Scatter of Embeddings](images/scatter.png)
+![Scatter of Embeddings](https://raw.githubusercontent.com/kagisearch/vectordb/main/images/scatter.png)
 
 
 
 ## Vector search performance analysis
 
-VectorDB is also optimized for speed of retrieval. We automatically uses [Faiss](https://github.com/facebookresearch/faiss) for low number of chunks (<3000) and [mrpt](https://github.com/vioshyvo/mrpt) for high number of chunks to ensure maximum performance across the spectrum of use cases.
+VectorDB is also optimized for speed of retrieval. It uses [Faiss](https://github.com/facebookresearch/faiss) by default. If the optional [mrpt](https://github.com/vioshyvo/mrpt) library is installed, it is used automatically for searches over 3000 or more chunks. To install it:
 
-![Vector search engine comparison](images/comparison.png)
+```
+pip install git+https://github.com/vioshyvo/mrpt/
+```
+
+![Vector search engine comparison](https://raw.githubusercontent.com/kagisearch/vectordb/main/images/comparison.png)
 
 ## License
 
