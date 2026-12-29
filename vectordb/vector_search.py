@@ -9,7 +9,6 @@ import numpy as np
 import faiss
 
 
-MRPT_LOADED = True
 try:
     import mrpt
 except ImportError:
@@ -17,7 +16,7 @@ except ImportError:
         "Warning: mrpt could not be imported. Install with 'pip install git+https://github.com/vioshyvo/mrpt/'. "
         "Falling back to Faiss."
     )
-    MRPT_LOADED = False
+    mrpt = None
 
 
 class VectorSearch:
@@ -127,7 +126,7 @@ class VectorSearch:
         # Faiss pads missing results with index -1 when asked for more than it holds.
         top_n = min(top_n, len(embeddings))
 
-        if len(embeddings) < 3000 or not MRPT_LOADED:
+        if len(embeddings) < 3000 or mrpt is None:
             call_search = VectorSearch.run_faiss
         else:
             call_search = VectorSearch.run_mrpt
