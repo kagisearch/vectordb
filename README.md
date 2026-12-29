@@ -16,6 +16,16 @@ To install VectorDB, use pip:
 pip install vectordb2
 ```
 
+The `fast` and `multilingual` embeddings also need TensorFlow:
+
+```
+pip install 'vectordb2[tensorflow]'
+```
+
+This extra cannot be installed on Windows with Python 3.12 or 3.13, because `tensorflow-text` has no wheels for them. The other embeddings work there without it.
+
+Note: the package is named `vectordb2`, but is imported as `vectordb`. The PyPI package named `vectordb` is a different project that uses the same import name. If `from vectordb import Memory` fails with an ImportError, run `pip uninstall vectordb vectordb2` and install `vectordb2` again.
+
 ## Usage
 
 Quick example that loads data into memory, and runs retrieval. All data will be handled locally, including embeddings and vector search, completely trasparent for the user with maximum possible performance. 
@@ -66,10 +76,10 @@ embeddings="normal")**
 - `embeddings`: *Optional.* 
   
    Options:\
-   `fast` - Uses Universal Sentence Encoder 4\
+   `fast` - Uses Universal Sentence Encoder 4 (needs `vectordb2[tensorflow]`)\
    `normal` - Uses "BAAI/bge-small-en-v1.5" (default)\
    `best` - Uses "BAAI/bge-base-en-v1.5"\
-   `multilingual` - Uses Universal Sentence Encoder Multilingual Large 3
+   `multilingual` - Uses Universal Sentence Encoder Multilingual Large 3 (needs `vectordb2[tensorflow]`)
 
 
    You can also specify a custom HuggingFace model by name eg. `TaylorAI/bge-micro-v2`. See also [Pretrained models](https://www.sbert.net/docs/pretrained_models.html) and [MTEB](https://huggingface.co/spaces/mteb/leaderboard).

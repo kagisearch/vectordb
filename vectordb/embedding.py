@@ -7,7 +7,6 @@ This module provides classes for generating text embeddings using various pre-tr
 from abc import ABC, abstractmethod
 from typing import List
 
-import tensorflow_hub as hub
 from sentence_transformers import SentenceTransformer
 
 
@@ -35,12 +34,14 @@ class Embedder(BaseEmbedder):
         self.sbert = True
         print("Initiliazing embeddings: ", model_name)
         if model_name == "fast":
-            self.model = hub.load(
+            self.model = self._load_tensorflow_model(
                 "https://tfhub.dev/google/universal-sentence-encoder/4"
             )
             self.sbert = False
         elif model_name == "multilingual":
-            self.model = hub.load("universal-sentence-encoder-multilingual-large/3")
+            self.model = self._load_tensorflow_model(
+                "https://tfhub.dev/google/universal-sentence-encoder-multilingual-large/3"
+            )
             self.sbert = False
         else:
             # if model_name == "normal":
@@ -53,6 +54,22 @@ class Embedder(BaseEmbedder):
             self.model = SentenceTransformer(model_name)
 
         print("OK.")
+
+    @staticmethod
+    def _load_tensorflow_model(url: str):
+        """
+        Loads a model from TensorFlow Hub. TensorFlow is an optional dependency.
+        """
+        # pylint: disable = import-outside-toplevel, unused-import
+        try:
+            import tensorflow_hub as hub
+            import tensorflow_text  # registers ops used by the multilingual model
+        except ImportError as error:
+            raise ImportError(
+                "The 'fast' and 'multilingual' embeddings need TensorFlow. "
+                "Install it with: pip install 'vectordb2[tensorflow]'"
+            ) from error
+        return hub.load(url)
 
     def embed_text(self, chunks: List[str]) -> List[List[float]]:
         """

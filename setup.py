@@ -14,8 +14,16 @@ setup(
         "scipy>=1.7.0",
         "sentence_transformers",
         "faiss-cpu",
-        "tensorflow_text"
     ],
+    extras_require={
+        # Only needed for the "fast" and "multilingual" embeddings.
+        "tensorflow": [
+            "tensorflow-text",
+            "tensorflow-hub",
+            "numpy<2.6",  # tensorflow 2.22.1 fails to import with numpy 2.6
+            "setuptools<81",  # tensorflow-hub 0.16.1 imports pkg_resources
+        ],
+    },
     author="Vladimir Prelovac",
     author_email="vlad@kagi.com",
     description="A lightweight Python package for storing and retrieving text using chunking, embedding, and vector search",
