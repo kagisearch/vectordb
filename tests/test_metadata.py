@@ -236,3 +236,16 @@ def test_unused_metadata_in_older_files_does_not_count_as_a_text(tmp_path):
     with pytest.raises(ValueError, match="No text matches"):
         memory.update({"path": "unused"}, "new", {"path": "new"})
     assert contents(memory) == [("a", "a")]
+
+
+@pytest.mark.parametrize("chunking_strategy", [None, {"mode": "paragraph"}])
+def test_blank_text_is_not_searchable(chunking_strategy):
+    memory = Memory(chunking_strategy=chunking_strategy, embeddings=LengthEmbedder())
+    memory.save(
+        ["", " \n\t", "useful"],
+        [{"path": "empty"}, {"path": "whitespace"}, {"path": "content"}],
+    )
+    assert [result["chunk"] for result in memory.search("useful")] == ["useful"]
+    assert memory.search(None, metadata={"path": "empty"}) == []
+    assert memory.search(None, metadata={"path": "whitespace"}) == []
+    assert memory.delete({"path": "whitespace"}) == 0

@@ -79,6 +79,8 @@ class Chunker:
         text = self.clean_text(text)
 
         tokens = text.split()
+        if not tokens:
+            return []
 
         # If the text contains fewer tokens than window_size, return the text as a single chunk.
         if len(tokens) < self.window_size:
